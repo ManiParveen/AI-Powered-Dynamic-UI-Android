@@ -1,15 +1,16 @@
 package com.example.dynamictravel.feature.travel.viewmodel
 
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.dynamictravel.core.network.AgentUiResponse
 import com.example.dynamictravel.core.session.SessionManager
+import com.example.dynamictravel.feature.travel.action.AppFunctionAction
 import com.example.dynamictravel.feature.travel.agent.TravelAgentOrchestrator
 import com.example.dynamictravel.feature.travel.model.FlightInfo
 import com.example.dynamictravel.feature.travel.model.HotelInfo
 import com.example.dynamictravel.feature.travel.model.TravelSession
 import com.example.dynamictravel.feature.travel.model.TravelStep
-import com.example.dynamictravel.feature.travel.action.AppFunctionAction
 import com.google.gson.JsonObject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,12 +29,18 @@ class TravelViewModel @Inject constructor(
 
     private val _travelSession = MutableStateFlow(TravelSession())
     val travelSession: StateFlow<TravelSession> = _travelSession
+
+    // ADDED: This explicit function handles your button click on the client side
+    fun resetTravelSession() {
+        _uiState.value = UiState.Idle
+        _travelSession.value = TravelSession()
+    }
+
     fun processUserInput(query: String, isInitialSearch: Boolean = false) {
         viewModelScope.launch {
             try {
                 if (isInitialSearch) {
-                    // FIXED: Clears the visible screen list AND resets background memory tokens
-                    // so your next city query (e.g. London to Tokyo) starts with a completely clean slate!
+                    // Clears the visible screen list AND resets background memory tokens
                     _travelSession.value = TravelSession()
                 }
 
@@ -56,38 +63,6 @@ class TravelViewModel @Inject constructor(
         }
     }
 
-   /* fun processUserInput(query: String) {
-        viewModelScope.launch {
-            try {
-                // FIXED GENTLE GUARD: Only clear out the steps list immediately if the user is typing
-                // a brand new destination search or starting over, but NOT during button click automated chains!
-                val isNewDestinationSearch = query.contains("trip", ignoreCase = true) ||
-                        query.contains("plan", ignoreCase = true) ||
-                        query.contains("to", ignoreCase = true)
-
-                if (isNewDestinationSearch) {
-                    _travelSession.value = _travelSession.value.copy(steps = emptyList())
-                }
-
-                _uiState.value = UiState.Loading
-
-                val response = orchestrator.processUserRequest(
-                    userInput = query,
-                    session = _travelSession.value
-                )
-
-                updateSessionWithNewStep(response)
-
-                _uiState.value = UiState.Success(response)
-
-            } catch (exception: Exception) {
-                _uiState.value = UiState.Error(
-                    exception.message ?: "Something went wrong"
-                )
-            }
-        }
-    }
-*/
     private fun updateSessionWithNewStep(response: AgentUiResponse) {
         val currentSession = _travelSession.value
         val payloadObject = if (response.payload.isJsonObject) response.payload.asJsonObject else JsonObject()
@@ -118,7 +93,6 @@ class TravelViewModel @Inject constructor(
             updatedStepsList.add(newStep)
         }
 
-        // RESTORED ORIGINAL WORKFLOW LOGIC: Maps your complete progressive list back to the session state object wrapper tree
         val updatedSession = when (response.componentType) {
             "ITINERARY_TIMELINE" -> {
                 currentSession.copy(
@@ -198,41 +172,11 @@ class TravelViewModel @Inject constructor(
                 val destinationCity = updatedSession.destination ?: "the destination"
 
                 processUserInput(
-                    "I booked hotel $selectedHotelName in $destinationCity. " +
-                            "Generate a detailed daily ITINERARY_TIMELINE structured timeline card based around this hotel location."
-                )
-            }
-            "SHOW_RECOMMENDATIONS" -> {
-                val destinationCity = updatedSession.destination ?: "the destination"
-                processUserInput(
-                    "Generate a highly visual RECOMMENDATION_CAROUSEL for local points of interest, food spots, and landmarks in $destinationCity."
+                    "I have selected hotel $selectedHotelName in $destinationCity. " +
+                            "Now, please generate an ITINERARY_TIMELINE and activities for this trip."
                 )
             }
         }
     }
-    fun resetTravelSession() {
-        // 1. Create a clean mock response object locally to show a beautiful welcome card
-        val welcomeResponse = com.example.dynamictravel.core.network.AgentUiResponse(
-            uiThreadId = java.util.UUID.randomUUID().toString(),
-            componentType = "TRIP_PLANNER_CARD", // Targets your TripPlannerCard rendering path
-            metaData = com.example.dynamictravel.core.network.ComponentMetaData(
-                title = "Welcome to AI Dynamic Travel"
-            ),
-
-            payload = com.google.gson.JsonParser.parseString(
-                "{\"summary\": \"Travel session has been successfully reset! I am ready to assist you. Where would you like to plan your next journey? (e.g., Tokyo, London, or Paris)\"}"
-            )
-        )
-
-        _travelSession.value = TravelSession().copy(
-            steps = listOf(com.example.dynamictravel.feature.travel.model.TravelStep(welcomeResponse))
-        )
-
-        _uiState.value = UiState.Success(welcomeResponse)
-    }
-
-   /* fun resetTravelSession() {
-        _travelSession.value = TravelSession()
-        _uiState.value = UiState.Idle
-    }*/
 }
+
