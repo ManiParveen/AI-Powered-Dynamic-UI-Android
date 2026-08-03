@@ -44,7 +44,7 @@ fun TravelMainScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text("AI Dynamic Travel Planner")
+                    Text("Dynamic Travel Planner")
                 },
                /* actions = {
                     Button(

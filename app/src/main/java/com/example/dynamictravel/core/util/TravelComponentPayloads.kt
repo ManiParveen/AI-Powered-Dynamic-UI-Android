@@ -128,3 +128,12 @@ data class RecommendationItem(
     val tags: List<String>?,
     val rating: Double?
 )
+
+data class SessionSummaryPayload(
+    val title: String?,
+    val destination: String?,
+    val totalEstimatedPrice: String?,
+    val bookedFlight: String?,
+    val bookedHotel: String?,
+    val statusMessage: String?
+)

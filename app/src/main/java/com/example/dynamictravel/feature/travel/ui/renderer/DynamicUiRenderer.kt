@@ -9,6 +9,7 @@ import com.example.dynamictravel.core.util.FlightSelectorPayload
 import com.example.dynamictravel.core.util.HotelGridViewPayload
 import com.example.dynamictravel.core.util.ItineraryTimelinePayload
 import com.example.dynamictravel.core.util.RecommendationCarouselPayload
+import com.example.dynamictravel.core.util.SessionSummaryPayload
 import com.example.dynamictravel.core.util.TripPlannerPayload
 import com.example.dynamictravel.feature.travel.action.AppFunctionAction
 import com.example.dynamictravel.feature.travel.model.TravelSession // Added import
@@ -67,6 +68,11 @@ fun DynamicUiRenderer(
                 gson.fromJson(response.payload, RecommendationCarouselPayload::class.java)
             }
             RecommendationCarousel(payload = recommendationPayload)
+        }
+
+        UiComponents.SESSION_SUMMARY_CARD -> {
+            // Renders your live summary card by feeding it the global session context directly
+            SessionSummaryCard(session = session)
         }
     }
 }

@@ -1,20 +1,21 @@
 package com.example.dynamictravel.feature.travel.viewmodel
 
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.dynamictravel.core.network.AgentUiResponse
 import com.example.dynamictravel.core.session.SessionManager
-import com.example.dynamictravel.feature.travel.action.AppFunctionAction
 import com.example.dynamictravel.feature.travel.agent.TravelAgentOrchestrator
-import com.example.dynamictravel.feature.travel.model.FlightInfo
-import com.example.dynamictravel.feature.travel.model.HotelInfo
 import com.example.dynamictravel.feature.travel.model.TravelSession
 import com.example.dynamictravel.feature.travel.model.TravelStep
+import com.example.dynamictravel.feature.travel.model.FlightInfo
+import com.example.dynamictravel.feature.travel.model.HotelInfo
+import com.example.dynamictravel.feature.travel.action.AppFunctionAction
+import com.example.dynamictravel.core.network.AgentUiResponse
+import com.example.dynamictravel.core.constants.AgentActions
 import com.google.gson.JsonObject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -30,32 +31,48 @@ class TravelViewModel @Inject constructor(
     private val _travelSession = MutableStateFlow(TravelSession())
     val travelSession: StateFlow<TravelSession> = _travelSession
 
-    // ADDED: This explicit function handles your button click on the client side
-    fun resetTravelSession() {
+    suspend fun clearSessionSynchronously() {
+        sessionManager.resetSession()
         _uiState.value = UiState.Idle
         _travelSession.value = TravelSession()
+    }
+
+    fun resetTravelSession() {
+        viewModelScope.launch {
+            clearSessionSynchronously()
+        }
     }
 
     fun processUserInput(query: String, isInitialSearch: Boolean = false) {
         viewModelScope.launch {
             try {
                 if (isInitialSearch) {
-                    // Clears the visible screen list AND resets background memory tokens
-                    _travelSession.value = TravelSession()
+                    clearSessionSynchronously()
                 }
 
                 _uiState.value = UiState.Loading
+
+                val activeThreadId = sessionManager.threadId.first()
 
                 val response = orchestrator.processUserRequest(
                     userInput = query,
                     session = _travelSession.value
                 )
 
-                updateSessionWithNewStep(response)
+                if (!response.uiThreadId.isNullOrBlank() && response.uiThreadId != activeThreadId) {
+                    sessionManager.saveThreadId(response.uiThreadId)
+                }
+
+                val targetDestination = response.metaData?.title
+                    ?.replace("Plan for", "", ignoreCase = true)
+                    ?.replace("Trip to", "", ignoreCase = true)?.trim()
+
+                updateSessionWithNewStep(response, targetDestination)
 
                 _uiState.value = UiState.Success(response)
 
             } catch (exception: Exception) {
+                exception.printStackTrace()
                 _uiState.value = UiState.Error(
                     exception.message ?: "Something went wrong"
                 )
@@ -63,7 +80,7 @@ class TravelViewModel @Inject constructor(
         }
     }
 
-    private fun updateSessionWithNewStep(response: AgentUiResponse) {
+    private fun updateSessionWithNewStep(response: AgentUiResponse, fallbackDestination: String?) {
         val currentSession = _travelSession.value
         val payloadObject = if (response.payload.isJsonObject) response.payload.asJsonObject else JsonObject()
 
@@ -75,8 +92,15 @@ class TravelViewModel @Inject constructor(
             "HOTEL_GRID_VIEW" -> {
                 payloadObject.get("destination")?.asString
             }
+            "TRIP_PLANNER_CARD" -> {
+                payloadObject.get("summary")?.asString?.let { text ->
+                    if (text.contains("Tokyo", ignoreCase = true)) "Tokyo"
+                    else if (text.contains("Mumbai", ignoreCase = true)) "Mumbai"
+                    else null
+                } ?: payloadObject.get("destination")?.asString
+            }
             else -> null
-        }
+        } ?: fallbackDestination
 
         val newStep = TravelStep(response)
         val updatedStepsList = currentSession.steps.toMutableList()
@@ -96,21 +120,21 @@ class TravelViewModel @Inject constructor(
         val updatedSession = when (response.componentType) {
             "ITINERARY_TIMELINE" -> {
                 currentSession.copy(
-                    destination = extractedDestination,
+                    destination = extractedDestination ?: currentSession.destination,
                     itinerary = payloadObject.get("tripTitle")?.asString ?: "Itinerary Generated",
                     steps = updatedStepsList
                 )
             }
             "RECOMMENDATION_CAROUSEL" -> {
                 currentSession.copy(
-                    destination = extractedDestination,
+                    destination = extractedDestination ?: currentSession.destination,
                     recommendations = payloadObject.get("categoryTitle")?.asString ?: "Recommendations Generated",
                     steps = updatedStepsList
                 )
             }
             else -> {
                 currentSession.copy(
-                    destination = extractedDestination,
+                    destination = extractedDestination ?: currentSession.destination,
                     steps = updatedStepsList
                 )
             }
@@ -172,11 +196,15 @@ class TravelViewModel @Inject constructor(
                 val destinationCity = updatedSession.destination ?: "the destination"
 
                 processUserInput(
-                    "I have selected hotel $selectedHotelName in $destinationCity. " +
-                            "Now, please generate an ITINERARY_TIMELINE and activities for this trip."
+                    "Selected hotel $selectedHotelName in $destinationCity"
+                )
+            }
+            AgentActions.SHOW_RECOMMENDATIONS -> {
+                val destinationCity = updatedSession.destination ?: "the destination"
+                processUserInput(
+                    "Show recommendations, popular sightseeing spots, attractions, and local activities for $destinationCity."
                 )
             }
         }
     }
 }
-

@@ -18,50 +18,35 @@ class TravelAgentOrchestrator @Inject constructor(
 ) {
 
     private val jsonParser = JsonParser()
-
     private val apiKey = BuildConfig.GEMINI_API_KEY
 
-    /*private val systemPrompt = """
-        You are an AI Travel Agent.
+    private val systemPrompt = """
+        You are an AI Travel Agent operating on the A2UI (Agent-to-UI) Protocol Specification Framework.
 
-        Return ONLY valid JSON.
+        Return ONLY a valid, minified JSON object matching the official A2UI schema. 
+        No markdown blocks, no code fences, and no backticks. JSON only.
 
-        Supported Components:
-
-        TRIP_PLANNER_CARD
-        FLIGHT_SELECTOR_CARD
-        HOTEL_GRID_VIEW
-        ITINERARY_TIMELINE
-        RECOMMENDATION_CAROUSEL
-        SESSION_SUMMARY_CARD
-
-        Return:
+        Official A2UI JSON Wrapper Format:
         {
-          "uiThreadId":"",
-          "componentType":"",
-          "metaData":{
-            "title":""
+          "a2uiVersion": "0.9",
+          "threadId": "unique-session-id-string",
+          "messageType": "surfaceUpdate",
+          "meta": {
+            "title": "Component Title Displayed To User"
           },
-          "payload":{}
+          "content": {
+            "componentType": "CHOSEN_COMPONENT_TYPE",
+            "payload": {}
+          }
         }
 
-        No markdown.
-        JSON only.
-    """.trimIndent()
-*/
-    private val systemPrompt = """
-        You are an AI Travel Agent.
-
-        Return ONLY valid JSON matching the system data architecture.
-        No markdown blocks or backticks. JSON only.
-
-        Supported Components & Expected Payload Schema:
+        Supported Content Components & Expected payload Schemas:
 
         1. TRIP_PLANNER_CARD
-           Payload layout: {"summary": "String text describing the overall trip plan details"}
+           payload layout: {"summary": "String text describing the overall trip plan details"}
 
         2. FLIGHT_SELECTOR_CARD
-           Payload layout: {
+           payload layout: {
              "destinationCity": "String", 
              "originCity": "String", 
              "flights": [{
@@ -79,7 +64,7 @@ class TravelAgentOrchestrator @Inject constructor(
            }
 
         3. HOTEL_GRID_VIEW
-           Payload layout: {
+           payload layout: {
              "destination": "String", 
              "checkInDate": "String",
              "checkOutDate": "String",
@@ -87,23 +72,14 @@ class TravelAgentOrchestrator @Inject constructor(
            }
 
         4. ITINERARY_TIMELINE
-           Payload layout: {"tripTitle": "String", "totalDays": 1, "timeline": [{"dayNumber": 1, "date": "String", "events": [{"time": "10:00 AM", "title": "String", "description": "String", "location": "String"}]}]}
+           payload layout: {"tripTitle": "String", "totalDays": 1, "timeline": [{"dayNumber": 1, "date": "String", "events": [{"time": "10:00 AM", "title": "String", "description": "String", "location": "String"}]}]}
 
         5. RECOMMENDATION_CAROUSEL
-           Payload layout: {"categoryTitle": "String", "recommendations": [{"id": "String", "title": "String", "description": "String", "tags": ["String"], "rating": 5.0}]}
+           payload layout: {"categoryTitle": "String", "recommendations": [{"id": "String", "title": "String", "description": "String", "tags": ["String"], "rating": 5.0}]}
 
-        Return Format:
-        {
-          "uiThreadId": "unique-id-string",
-          "componentType": "CHOSEN_COMPONENT_TYPE",
-          "metaData": {
-            "title": "Component Title Displayed To User"
-          },
-          "payload": {}
-        }
+        Protocol Routing Rules:
+        - When the user query informs you that a specific hotel has been selected (e.g., "Selected hotel..."), you MUST respond with the ITINERARY_TIMELINE component type to present their structured daily timeline matrix. You must include their selected flight info and chosen hotel name inside the events fields. Do not use TRIP_PLANNER_CARD or any other backup schemas for hotel selection confirmations.
     """.trimIndent()
-
-
 
     suspend fun processUserRequest(
         userInput: String,
