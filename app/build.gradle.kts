@@ -6,6 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hiltAndroid)
+    alias(libs.plugins.kotlin.serialization)
+
 }
 
 
@@ -29,7 +31,7 @@ android {
     }
     defaultConfig {
         applicationId = "com.example.dynamictravel"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
@@ -62,6 +64,16 @@ android {
         compose = true
         buildConfig = true
     }
+
+    packaging {
+        resources {
+
+            excludes += "META-INF/INDEX.LIST"
+            excludes += "META-INF/DEPENDENCIES"
+        }
+    }
+
+
 }
 dependencies {
 
@@ -96,6 +108,8 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.google.generative.ai)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.kotlinx.serialization.json)
+    implementation("com.google.adk:google-adk-kotlin-core-android:0.1.0")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
