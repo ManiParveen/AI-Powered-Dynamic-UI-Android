@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Button
@@ -30,7 +32,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.dynamictravel.core.network.FormFields
 import com.example.dynamictravel.feature.travel.model.TravelSession
@@ -46,6 +51,9 @@ fun FlightInputFormCard(
     onSubmitFormCompiledText: (compiledPrompt: String) -> Unit
 ) {
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
     val displayTitle = formTitle ?: "Plan Your Journey"
     val btnText = submitButtonText ?: "Search Flights"
 
@@ -85,6 +93,8 @@ fun FlightInputFormCard(
         context,
         { _, year, month, dayOfMonth ->
             departureDateText = "$year-${month + 1}-$dayOfMonth"
+            focusManager.clearFocus()
+            keyboardController?.hide()
         },
         calendar.get(Calendar.YEAR),
         calendar.get(Calendar.MONTH),
@@ -97,6 +107,8 @@ fun FlightInputFormCard(
         context,
         { _, year, month, dayOfMonth ->
             returnDateText = "$year-${month + 1}-$dayOfMonth"
+            focusManager.clearFocus()
+            keyboardController?.hide()
         },
         calendar.get(Calendar.YEAR),
         calendar.get(Calendar.MONTH),
@@ -141,7 +153,9 @@ fun FlightInputFormCard(
                 onValueChange = { sourceText = it },
                 label = { Text(sourceLabel) },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) })
             )
 
             OutlinedTextField(
@@ -149,7 +163,12 @@ fun FlightInputFormCard(
                 onValueChange = { destText = it },
                 label = { Text(destLabel) },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { 
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                })
             )
 
             Text(
@@ -164,7 +183,11 @@ fun FlightInputFormCard(
                 tripTypeOptions.forEach { type ->
                     FilterChip(
                         selected = selectedTripType == type,
-                        onClick = { selectedTripType = type },
+                        onClick = { 
+                            selectedTripType = type 
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        },
                         label = { Text(type) },
                         colors = chipColors
                     )
@@ -249,7 +272,11 @@ fun FlightInputFormCard(
                 budgetOptions.forEach { budget ->
                     FilterChip(
                         selected = selectedBudget == budget,
-                        onClick = { selectedBudget = budget },
+                        onClick = { 
+                            selectedBudget = budget 
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        },
                         label = { Text(budget) },
                         colors = chipColors
                     )
@@ -268,7 +295,11 @@ fun FlightInputFormCard(
                 timeOptions.forEach { timeWindow ->
                     FilterChip(
                         selected = selectedTime == timeWindow,
-                        onClick = { selectedTime = timeWindow },
+                        onClick = { 
+                            selectedTime = timeWindow 
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        },
                         label = { Text(timeWindow) },
                         colors = chipColors
                     )
@@ -287,7 +318,11 @@ fun FlightInputFormCard(
                 currencyOptions.forEach { currency ->
                     FilterChip(
                         selected = selectedCurrency == currency,
-                        onClick = { selectedCurrency = currency },
+                        onClick = { 
+                            selectedCurrency = currency 
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        },
                         label = { Text(currency) },
                         colors = chipColors
                     )
@@ -299,6 +334,8 @@ fun FlightInputFormCard(
             Button(
                 onClick = {
                     if (isSubmitEnabled) {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
                         val returnContext = if (isReturnRequired) " returning back on $returnDateText" else ""
                         val structuredRequest = "Search $selectedBudget flights in $selectedCurrency for a $selectedTripType journey departing from $sourceText travelling to $destText on date $departureDateText$returnContext with departure schedule preference set to $selectedTime. ALL PRICES MUST BE IN $selectedCurrency."
                         onSubmitFormCompiledText(structuredRequest)

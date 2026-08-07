@@ -21,6 +21,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.example.dynamictravel.feature.travel.action.AppFunctionAction
 import com.example.dynamictravel.feature.travel.ui.DynamicUiRenderer
@@ -28,6 +30,9 @@ import com.example.dynamictravel.feature.travel.ui.component.SessionSummaryCard
 
 import com.example.dynamictravel.feature.travel.viewmodel.TravelViewModel
 import com.example.dynamictravel.feature.travel.viewmodel.UiState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,6 +41,8 @@ fun TravelMainScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val session by viewModel.travelSession.collectAsState()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
 
     var query by remember {
         mutableStateOf("")
@@ -142,7 +149,19 @@ fun TravelMainScreen(
                         Text(
                             "Plan a trip to Japan"
                         )
-                    }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = {
+                        if (query.isNotBlank()) {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            viewModel.processUserInput(
+                                query = query,
+                                isInitialSearch = true
+                            )
+                            query = ""
+                        }
+                    })
                 )
 
                 Spacer(
@@ -151,6 +170,8 @@ fun TravelMainScreen(
                 Button(
                     onClick = {
                         if (query.isNotBlank()) {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
                             // Tells the view model that a clean top-level user destination query is starting
                             viewModel.processUserInput(
                                 query = query,

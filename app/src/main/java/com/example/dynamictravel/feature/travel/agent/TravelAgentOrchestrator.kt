@@ -1,46 +1,17 @@
 package com.example.dynamictravel.feature.travel.agent
 
-import com.example.dynamictravel.BuildConfig
+import com.example.dynamictravel.core.a2ui.A2UIOrchestrator
 import com.example.dynamictravel.core.network.AgentUiResponse
-import com.example.dynamictravel.core.network.Content
-import com.example.dynamictravel.core.network.GeminiApiService
-import com.example.dynamictravel.core.network.GeminiRequest
-import com.example.dynamictravel.core.network.Part
-import com.example.dynamictravel.core.network.SystemInstruction
-import com.example.dynamictravel.core.util.JsonParser
 import com.example.dynamictravel.feature.travel.model.TravelSession
-import android.util.Log
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class TravelAgentOrchestrator @Inject constructor(
-    private val apiService: GeminiApiService
+    private val a2uiOrchestrator: A2UIOrchestrator
 ) {
 
-    private val jsonParser = JsonParser()
-    private val apiKey = BuildConfig.GEMINI_API_KEY
-
-    private val systemPrompt = """
-        You are an AI Travel Agent operating on the A2UI (Agent-to-UI) Protocol Specification Framework.
-
-        Return ONLY a valid, minified JSON object matching the official A2UI schema. 
-        No markdown blocks, no code fences, and no backticks. JSON only.
-
-        Official A2UI JSON Wrapper Format:
-        {
-          "a2uiVersion": "0.9",
-          "threadId": "CRITICAL: Set this to the Exact System Thread ID value provided in the session context prompt",
-          "messageType": "surfaceUpdate",
-          "meta": {
-            "title": "Component Title Displayed To User"
-          },
-          "content": {
-            "componentType": "CHOSEN_COMPONENT_TYPE",
-            "payload": {}
-          }
-        }
-
+    private val travelSystemInstruction = """
         Supported Content Components & Expected payload Schemas:
 
         1. TRIP_PLANNER_CARD
@@ -153,52 +124,10 @@ class TravelAgentOrchestrator @Inject constructor(
             activeThreadId = activeThreadId
         )
 
-        val request = GeminiRequest(
-            contents = listOf(
-                Content(
-                    parts = listOf(
-                        Part(prompt)
-                    )
-                )
-            ),
-            systemInstruction = SystemInstruction(
-                parts = listOf(
-                    Part(systemPrompt)
-                )
-            )
-        )
-
-        val response = apiService.generateContent(
-            apiKey = apiKey,
-            request = request
-        )
-
-        val body = response.body()
-            ?: error("Empty Gemini response")
-
-        val rawJson = body.candidates
-            ?.firstOrNull()
-            ?.content
-            ?.parts
-            ?.firstOrNull()
-            ?.text
-            ?.trim()
-            ?: error("Empty Gemini payload")
-
-        Log.d("TravelAgent", "RAW AI RESPONSE: $rawJson")
-
-        // DEFENSIVE PARSING: Robustly strips all potential markdown artifacts and invisible control characters
-        val cleanJson = rawJson
-            .replace(Regex("^```json", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("^```", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("```$", RegexOption.IGNORE_CASE), "")
-            .trim()
-        
-        Log.d("TravelAgent", "CLEANED JSON: $cleanJson")
-
-        return jsonParser.fromJson(
-            cleanJson,
-            AgentUiResponse::class.java
+        return a2uiOrchestrator.processRequest(
+            userInput = prompt,
+            additionalInstructions = travelSystemInstruction,
+            activeThreadId = activeThreadId
         )
     }
 }

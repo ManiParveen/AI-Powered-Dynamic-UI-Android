@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -23,7 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.dynamictravel.core.network.FormFields
 import com.example.dynamictravel.feature.travel.model.TravelSession
@@ -41,6 +46,9 @@ fun HotelInputFormCard(
     session: TravelSession,
     onSubmitFormCompiledText: (compiledPrompt: String) -> Unit
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
     val displayTitle = formTitle ?: "Hotel Accommodation Details"
     val btnText = submitButtonText ?: "Find Hotels"
 
@@ -121,7 +129,12 @@ fun HotelInputFormCard(
                         onValueChange = { stayDurationInput = it },
                         label = { Text(fields?.stayDurationLabel ?: "Number of Nights") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        })
                     )
                 } else {
                     Text(
@@ -152,7 +165,11 @@ fun HotelInputFormCard(
                 roomOptions.forEach { roomClass ->
                     FilterChip(
                         selected = selectedRoom == roomClass,
-                        onClick = { selectedRoom = roomClass },
+                        onClick = { 
+                            selectedRoom = roomClass 
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        },
                         label = { Text(roomClass) },
                         colors = chipColors
                     )
@@ -171,7 +188,11 @@ fun HotelInputFormCard(
                 guestOptions.forEach { guests ->
                     FilterChip(
                         selected = selectedGuests == guests,
-                        onClick = { selectedGuests = guests },
+                        onClick = { 
+                            selectedGuests = guests 
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        },
                         label = { Text(guests) },
                         colors = chipColors
                     )
@@ -183,6 +204,8 @@ fun HotelInputFormCard(
     Spacer(modifier = Modifier.height(8.dp))
     Button(
         onClick = {
+            focusManager.clearFocus()
+            keyboardController?.hide()
             // Reinforce currency preference in the hotel search prompt
             val currencyContext = "ALL PRICES MUST BE IN ${session.formCurrency}."
             val structuredRequest = if (showStayDurationInput) {
