@@ -108,10 +108,11 @@ data class TimelineDay(
 
 data class TimelineEvent(
     val time: String?,
-    @SerializedName("title", alternate = ["activity", "name"])
+    @SerializedName("title", alternate = ["activity", "name", "event"])
     val title: String?,
-    @SerializedName("description", alternate = ["details", "notes"])
+    @SerializedName("description", alternate = ["details", "notes", "info"])
     val description: String?,
+    @SerializedName("location", alternate = ["place", "venue", "address"])
     val location: String?
 )
 

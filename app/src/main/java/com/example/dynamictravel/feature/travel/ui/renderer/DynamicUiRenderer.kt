@@ -1,78 +1,110 @@
-package com.example.dynamictravel.feature.travel.ui.renderer
+package com.example.dynamictravel.feature.travel.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import com.google.gson.Gson
 import com.example.dynamictravel.core.constants.UiComponents
-import com.example.dynamictravel.core.network.*
-import com.example.dynamictravel.core.util.FlightSelectorPayload
-import com.example.dynamictravel.core.util.HotelGridViewPayload
-import com.example.dynamictravel.core.util.ItineraryTimelinePayload
-import com.example.dynamictravel.core.util.RecommendationCarouselPayload
-import com.example.dynamictravel.core.util.SessionSummaryPayload
-import com.example.dynamictravel.core.util.TripPlannerPayload
+import com.example.dynamictravel.core.network.AgentUiResponse
 import com.example.dynamictravel.feature.travel.action.AppFunctionAction
-import com.example.dynamictravel.feature.travel.model.TravelSession // Added import
-import com.example.dynamictravel.feature.travel.ui.component.*
+import com.example.dynamictravel.feature.travel.model.TravelSession
+import com.example.dynamictravel.feature.travel.ui.component.FlightInputFormCard
+import com.example.dynamictravel.feature.travel.ui.component.FlightSelectorCard
+import com.example.dynamictravel.feature.travel.ui.component.HotelGridView
+import com.example.dynamictravel.feature.travel.ui.component.HotelInputFormCard
+import com.example.dynamictravel.feature.travel.ui.component.ItineraryTimelineCard
+import com.example.dynamictravel.feature.travel.ui.component.RecommendationCarousel
+import com.example.dynamictravel.feature.travel.ui.component.TripPlannerCard
+import com.google.gson.Gson
+import com.google.gson.JsonObject
 
 @Composable
 fun DynamicUiRenderer(
     response: AgentUiResponse,
-    session: TravelSession, // Added to pass global selection context down
+    session: TravelSession,
     onActionTriggered: (AppFunctionAction) -> Unit
 ) {
-    val gson = remember { Gson() }
+    val gson = Gson()
+    val payloadObject = if (response.content.payload.isJsonObject) response.content.payload.asJsonObject else JsonObject()
 
-    when (response.componentType) {
-        UiComponents.TRIP_PLANNER_CARD -> {
-            val tripPayload = remember(response.payload) {
-                gson.fromJson(response.payload, TripPlannerPayload::class.java)
-            }
-            TripPlannerCard(payload = tripPayload)
-        }
+    val componentType = response.content.componentType
 
-        UiComponents.FLIGHT_SELECTOR_CARD -> {
-            val flightPayload = remember(response.payload) {
-                gson.fromJson(response.payload, FlightSelectorPayload::class.java)
-            }
-            FlightSelectorCard(
-                payload = flightPayload,
-                selectedFlightId = session.selectedFlightId, // Pass global selection ID down
-                onAction = onActionTriggered
+    when (componentType) {
+        UiComponents.FLIGHT_INPUT_FORM_CARD -> {
+            val fieldsElement = payloadObject.get("fields")
+            val fields = gson.fromJson(fieldsElement, com.example.dynamictravel.core.network.FormFields::class.java)
+
+            FlightInputFormCard(
+                formTitle = payloadObject.get("formTitle")?.asString,
+                submitButtonText = payloadObject.get("submitButtonText")?.asString,
+                fields = fields,
+                session = session,
+                onSubmitFormCompiledText = { compiledPrompt ->
+                    onActionTriggered(
+                        AppFunctionAction.createSubmitFormAction(compiledPrompt)
+                    )
+                }
             )
         }
 
+        UiComponents.FLIGHT_SELECTOR_CARD -> {
+            // FIXED: Parses payload directly into FlightSelectorPayload class to match your exact component parameter mapping
+            val selectorPayload = gson.fromJson(
+                payloadObject,
+                com.example.dynamictravel.core.util.FlightSelectorPayload::class.java
+            )
+
+            FlightSelectorCard(
+                payload = selectorPayload,
+                selectedFlightId = session.selectedFlightId, // Binds the active chosen flight ID natively from context
+                onAction = { functionAction ->
+                    // Forwards the created AppFunctionAction directly back to ViewModel orchestration channel
+                    onActionTriggered(functionAction)
+                }
+            )
+        }
+
+        UiComponents.HOTEL_INPUT_FORM_CARD -> {
+            val fieldsElement = payloadObject.get("fields")
+            val fields = gson.fromJson(fieldsElement, com.example.dynamictravel.core.network.FormFields::class.java)
+
+            HotelInputFormCard(
+                formTitle = payloadObject.get("formTitle")?.asString,
+                submitButtonText = payloadObject.get("submitButtonText")?.asString,
+                fields = fields,
+                session = session,
+                onSubmitFormCompiledText = { compiledPrompt ->
+                    onActionTriggered(
+                        AppFunctionAction.createSubmitFormAction(compiledPrompt)
+                    )
+                }
+            )
+        }
+
+        UiComponents.TRIP_PLANNER_CARD -> {
+            val tripPayload = gson.fromJson(payloadObject, com.example.dynamictravel.core.util.TripPlannerPayload::class.java)
+            TripPlannerCard(payload = tripPayload)
+        }
+
         UiComponents.HOTEL_GRID_VIEW -> {
-            val hotelPayload = remember(response.payload) {
-                gson.fromJson(response.payload, HotelGridViewPayload::class.java)
-            }
+            val hotelPayload = gson.fromJson(payloadObject, com.example.dynamictravel.core.util.HotelGridViewPayload::class.java)
             HotelGridView(
                 payload = hotelPayload,
-                selectedHotelId = session.selectedHotelId, // Pass global selection ID down
-                onAction = onActionTriggered
+                selectedHotelId = session.selectedHotelId,
+                onAction = { action -> onActionTriggered(action) }
             )
         }
 
         UiComponents.ITINERARY_TIMELINE -> {
-            val itineraryPayload = remember(response.payload) {
-                gson.fromJson(response.payload, ItineraryTimelinePayload::class.java)
-            }
+            val timelinePayload = gson.fromJson(payloadObject, com.example.dynamictravel.core.util.ItineraryTimelinePayload::class.java)
             ItineraryTimelineCard(
-                payload = itineraryPayload,
-                onAction = onActionTriggered
+                payload = timelinePayload,
+                onAction = { action -> onActionTriggered(action) }
             )
         }
 
         UiComponents.RECOMMENDATION_CAROUSEL -> {
-            val recommendationPayload = remember(response.payload) {
-                gson.fromJson(response.payload, RecommendationCarouselPayload::class.java)
-            }
-            RecommendationCarousel(payload = recommendationPayload)
-        }
-
-        UiComponents.SESSION_SUMMARY_CARD -> {
-            // Renders your live summary card by feeding it the global session context directly
-            SessionSummaryCard(session = session)
+            val recommendationPayload = gson.fromJson(payloadObject, com.example.dynamictravel.core.util.RecommendationCarouselPayload::class.java)
+            RecommendationCarousel(
+                payload = recommendationPayload
+            )
         }
     }
 }

@@ -11,7 +11,10 @@ import com.example.dynamictravel.feature.travel.model.HotelInfo
 import com.example.dynamictravel.feature.travel.action.AppFunctionAction
 import com.example.dynamictravel.core.network.AgentUiResponse
 import com.example.dynamictravel.core.constants.AgentActions
+import com.example.dynamictravel.core.constants.UiComponents
+import com.google.gson.Gson
 import com.google.gson.JsonObject
+import android.util.Log
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +27,8 @@ class TravelViewModel @Inject constructor(
     private val orchestrator: TravelAgentOrchestrator,
     private val sessionManager: SessionManager
 ) : ViewModel() {
+
+    private val gson = Gson()
 
     private val _uiState = MutableStateFlow<UiState>(UiState.Idle)
     val uiState: StateFlow<UiState> = _uiState
@@ -46,7 +51,11 @@ class TravelViewModel @Inject constructor(
     fun processUserInput(query: String, isInitialSearch: Boolean = false) {
         viewModelScope.launch {
             try {
-                if (isInitialSearch) {
+                val currentSession = _travelSession.value
+                val isPivotQuery = query.contains("plan a trip to", ignoreCase = true) ||
+                        query.contains("go to", ignoreCase = true)
+
+                if (isInitialSearch || (currentSession.destination != null && isPivotQuery)) {
                     clearSessionSynchronously()
                 }
 
@@ -54,20 +63,26 @@ class TravelViewModel @Inject constructor(
 
                 val activeThreadId = sessionManager.threadId.first()
 
+                val currencyEnforcement = " ALL PRICES MUST BE IN ${currentSession.formCurrency}."
+                val promptWithCurrency = if (query.length < 100) query + currencyEnforcement else query
+
                 val response = orchestrator.processUserRequest(
-                    userInput = query,
-                    session = _travelSession.value
+                    userInput = promptWithCurrency,
+                    session = _travelSession.value,
+                    activeThreadId = activeThreadId
                 )
 
-                if (!response.uiThreadId.isNullOrBlank() && response.uiThreadId != activeThreadId) {
-                    sessionManager.saveThreadId(response.uiThreadId)
+                if (response.threadId.isNotBlank() && response.threadId != activeThreadId) {
+                    sessionManager.saveThreadId(response.threadId)
                 }
 
-                val targetDestination = response.metaData?.title
-                    ?.replace("Plan for", "", ignoreCase = true)
-                    ?.replace("Trip to", "", ignoreCase = true)?.trim()
+                val targetDestination = response.meta.title
+                    .replace("Plan for", "", ignoreCase = true)
+                    .replace("Trip to", "", ignoreCase = true).trim()
 
                 updateSessionWithNewStep(response, targetDestination)
+                
+                Log.d("TravelViewModel", "UI STATE UPDATING TO SUCCESS. Component: ${response.content.componentType}")
 
                 _uiState.value = UiState.Success(response)
 
@@ -82,53 +97,65 @@ class TravelViewModel @Inject constructor(
 
     private fun updateSessionWithNewStep(response: AgentUiResponse, fallbackDestination: String?) {
         val currentSession = _travelSession.value
-        val payloadObject = if (response.payload.isJsonObject) response.payload.asJsonObject else JsonObject()
+        
+        Log.d("TravelViewModel", "UPDATING SESSION. Component: ${response.content.componentType}")
 
-        val extractedDestination = currentSession.destination ?: when (response.componentType) {
-            "FLIGHT_SELECTOR_CARD" -> {
+        val payloadObject = if (response.content.payload.isJsonObject) response.content.payload.asJsonObject else JsonObject()
+        val componentType = response.content.componentType
+
+        val rawExtractedDestination = when (componentType) {
+            UiComponents.FLIGHT_SELECTOR_CARD -> {
                 payloadObject.getAsJsonObject("searchCriteria")?.get("destination")?.asString
-                    ?: payloadObject.get("destination")?.asString
+                    ?: payloadObject.get("destinationCity")?.asString
             }
-            "HOTEL_GRID_VIEW" -> {
+            UiComponents.FLIGHT_INPUT_FORM_CARD -> {
+                payloadObject.get("destinationCity")?.asString
+            }
+            UiComponents.HOTEL_GRID_VIEW -> {
                 payloadObject.get("destination")?.asString
             }
-            "TRIP_PLANNER_CARD" -> {
-                payloadObject.get("summary")?.asString?.let { text ->
-                    if (text.contains("Tokyo", ignoreCase = true)) "Tokyo"
-                    else if (text.contains("Mumbai", ignoreCase = true)) "Mumbai"
-                    else null
-                } ?: payloadObject.get("destination")?.asString
+            UiComponents.ITINERARY_TIMELINE -> {
+                payloadObject.get("tripTitle")?.asString ?: payloadObject.get("destination")?.asString
+            }
+            UiComponents.TRIP_PLANNER_CARD -> {
+                payloadObject.get("summary")?.asString ?: payloadObject.get("destination")?.asString
             }
             else -> null
-        } ?: fallbackDestination
+        }
+
+        val extractedDestination = rawExtractedDestination ?: currentSession.destination ?: fallbackDestination
 
         val newStep = TravelStep(response)
         val updatedStepsList = currentSession.steps.toMutableList()
 
-        val existingIndex = updatedStepsList.indexOfFirst { it.response.componentType == response.componentType }
+        val existingIndex = updatedStepsList.indexOfFirst { it.response.content.componentType == componentType }
 
-        if (existingIndex != -1 && (response.componentType == "HOTEL_GRID_VIEW" || response.componentType == "ITINERARY_TIMELINE" || response.componentType == "RECOMMENDATION_CAROUSEL")) {
+        if (existingIndex != -1) {
             updatedStepsList[existingIndex] = newStep
-
-            if (response.componentType == "HOTEL_GRID_VIEW") {
-                updatedStepsList.removeAll { it.response.componentType == "ITINERARY_TIMELINE" || it.response.componentType == "RECOMMENDATION_CAROUSEL" }
-            }
         } else {
             updatedStepsList.add(newStep)
         }
 
-        val updatedSession = when (response.componentType) {
-            "ITINERARY_TIMELINE" -> {
+        val updatedSession = when (componentType) {
+            UiComponents.ITINERARY_TIMELINE -> {
                 currentSession.copy(
                     destination = extractedDestination ?: currentSession.destination,
                     itinerary = payloadObject.get("tripTitle")?.asString ?: "Itinerary Generated",
                     steps = updatedStepsList
                 )
             }
-            "RECOMMENDATION_CAROUSEL" -> {
+            UiComponents.RECOMMENDATION_CAROUSEL -> {
                 currentSession.copy(
                     destination = extractedDestination ?: currentSession.destination,
                     recommendations = payloadObject.get("categoryTitle")?.asString ?: "Recommendations Generated",
+                    steps = updatedStepsList
+                )
+            }
+            UiComponents.FLIGHT_INPUT_FORM_CARD -> {
+                currentSession.copy(
+                    destination = extractedDestination ?: currentSession.destination,
+                    formSourceCity = payloadObject.get("originCity")?.asString ?: currentSession.formSourceCity,
+                    formDestCity = payloadObject.get("destinationCity")?.asString ?: currentSession.formDestCity,
                     steps = updatedStepsList
                 )
             }
@@ -142,7 +169,6 @@ class TravelViewModel @Inject constructor(
 
         _travelSession.value = updatedSession
     }
-
     fun handleUiComponentAction(action: AppFunctionAction) {
         val currentSession = _travelSession.value
 
@@ -179,31 +205,133 @@ class TravelViewModel @Inject constructor(
 
         _travelSession.value = updatedSession
 
-        when (action.actionName) {
-            "SELECT_FLIGHT" -> {
-                val chosenAirline = action.parameters["airline"].orEmpty()
-                val chosenFlightNo = action.parameters["flightNumber"].orEmpty()
-                val destinationCity = updatedSession.destination ?: "the destination"
-                val date = action.parameters["departureDate"].orEmpty()
+        viewModelScope.launch {
+            val activeThreadId = sessionManager.threadId.first()
 
-                processUserInput(
-                    "I have selected flight $chosenAirline $chosenFlightNo to $destinationCity. " +
-                            "Now, search and display a HOTEL_GRID_VIEW for hotel accommodations in $destinationCity checking in on $date."
-                )
-            }
-            "SELECT_HOTEL" -> {
-                val selectedHotelName = action.parameters["hotelName"].orEmpty()
-                val destinationCity = updatedSession.destination ?: "the destination"
+            when (action.actionName) {
+                "SELECT_FLIGHT" -> {
+                    val chosenAirline = action.parameters["airline"].orEmpty()
+                    val chosenFlightNo = action.parameters["flightNumber"].orEmpty()
+                    val destinationCity = updatedSession.destination ?: "Mumbai"
+                    val date = action.parameters["departureDate"] ?: updatedSession.flight?.departureDate ?: ""
+                    
+                    val isRoundTrip = updatedSession.formTripType.equals("Round-Trip", ignoreCase = true)
+                    
+                    val checkInPrompt = if (isRoundTrip) {
+                        val returnDate = updatedSession.formReturnDate
+                        "staying until $returnDate (Round-Trip context). Please provide HOTEL_GRID_VIEW directly. ALL PRICES MUST BE IN ${updatedSession.formCurrency}."
+                    } else {
+                        "and since this is a ONE-WAY trip, please return a HOTEL_INPUT_FORM_CARD asking for the stay duration (number of nights). ALL PRICES MUST BE IN ${updatedSession.formCurrency}."
+                    }
 
-                processUserInput(
-                    "Selected hotel $selectedHotelName in $destinationCity"
-                )
-            }
-            AgentActions.SHOW_RECOMMENDATIONS -> {
-                val destinationCity = updatedSession.destination ?: "the destination"
-                processUserInput(
-                    "Show recommendations, popular sightseeing spots, attractions, and local activities for $destinationCity."
-                )
+                    _uiState.value = UiState.Loading
+                    val response = orchestrator.processUserRequest(
+                        userInput = "I have selected flight $chosenAirline $chosenFlightNo to $destinationCity. Now, search for hotel accommodations in $destinationCity $checkInPrompt",
+                        session = updatedSession,
+                        activeThreadId = activeThreadId
+                    )
+                    updateSessionWithNewStep(response, updatedSession.destination)
+                    _uiState.value = UiState.Success(response)
+                }
+                "SELECT_HOTEL" -> {
+                    val selectedHotelName = action.parameters["hotelName"].orEmpty()
+                    val destinationCity = updatedSession.destination ?: "Mumbai"
+                    val chosenAirline = updatedSession.flight?.airline ?: ""
+                    val chosenFlightId = updatedSession.flight?.flightId ?: ""
+                    val travelDate = updatedSession.flight?.departureDate ?: ""
+                    val currency = updatedSession.formCurrency
+
+                    _uiState.value = UiState.Loading
+                    val response = orchestrator.processUserRequest(
+                        userInput = "User selected hotel '$selectedHotelName' in $destinationCity. Traveler is on flight $chosenAirline ($chosenFlightId) departing $travelDate. Generate a detailed ITINERARY_TIMELINE with at least 5 events per day. MANDATORY: The 'timeline' array MUST NOT BE EMPTY. Include specific sightseeing, local food, and cultural spots in $destinationCity. ALL PRICES IN $currency.",
+                        session = updatedSession,
+                        activeThreadId = activeThreadId
+                    )
+                    updateSessionWithNewStep(response, updatedSession.destination)
+                    _uiState.value = UiState.Success(response)
+                }
+                AppFunctionAction.ACTION_SUBMIT_FORM -> {
+                    val compiledFormText = action.parameters[AppFunctionAction.PARAM_COMPILED_TEXT].orEmpty()
+                    if (compiledFormText.isNotBlank()) {
+                        _uiState.value = UiState.Loading
+
+                        // PARSING AND STATE EXTRACTION LAYER: Syncs the user's typed values back to session memory
+                        var sessionWithFormState = updatedSession
+                        try {
+                            if (compiledFormText.contains("departing from", ignoreCase = true)) {
+                                val words = compiledFormText.split(" ")
+                                val sourceIdx = words.indexOfFirst { it.equals("from", ignoreCase = true) }
+                                val destIdx = words.indexOfFirst { it.equals("to", ignoreCase = true) || it.equals("travelling", ignoreCase = true) }
+                                val dateIdx = words.indexOfFirst { it.equals("date", ignoreCase = true) }
+                                val returnIdx = words.indexOfFirst { it.equals("returning", ignoreCase = true) }
+
+                                val extractedSource = if (sourceIdx != -1 && sourceIdx + 1 < words.size) words[sourceIdx + 1] else ""
+                                val extractedDest = if (destIdx != -1 && destIdx + 2 < words.size) words[destIdx + 2] else ""
+                                val extractedDepDate = if (dateIdx != -1 && dateIdx + 2 < words.size) words[dateIdx + 2] else ""
+                                val extractedRetDate = if (returnIdx != -1 && returnIdx + 3 < words.size) words[returnIdx + 3] else ""
+                                val tripType = if (compiledFormText.contains("Round-Trip", ignoreCase = true)) "Round-Trip" else "One-Way"
+                                
+                                val currencyIdx = words.indexOfFirst { it.equals("in", ignoreCase = true) }
+                                val extractedCurrency = if (currencyIdx != -1 && currencyIdx + 1 < words.size) words[currencyIdx + 1].uppercase() else "INR"
+
+                                sessionWithFormState = updatedSession.copy(
+                                    formSourceCity = extractedSource,
+                                    formDestCity = extractedDest,
+                                    formDepartureDate = extractedDepDate,
+                                    formReturnDate = extractedRetDate,
+                                    formTripType = tripType,
+                                    formCurrency = extractedCurrency,
+                                    destination = if (extractedDest.isNotBlank()) extractedDest else updatedSession.destination
+                                )
+                                _travelSession.value = sessionWithFormState
+                            } else if (compiledFormText.contains("nights", ignoreCase = true)) {
+                                // Extract stay duration for one-way trips
+                                val words = compiledFormText.split(" ")
+                                val nightsIdx = words.indexOfFirst { it.contains("night", ignoreCase = true) }
+                                val extractedNights = if (nightsIdx != -1 && nightsIdx > 0) words[nightsIdx - 1] else ""
+                                if (extractedNights.isNotBlank()) {
+                                    sessionWithFormState = updatedSession.copy(formStayNights = extractedNights)
+                                    _travelSession.value = sessionWithFormState
+                                }
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+
+                        // STRICT PROMPT GUARD: Guarantees Gemini drops input loops and generates flights list instantly
+                        val finalPrompt = if (compiledFormText.contains("flights", ignoreCase = true) ||
+                            compiledFormText.contains("journey", ignoreCase = true)) {
+                            "$compiledFormText. CRITICAL A2UI COMMAND: Stop asking for inputs or text labels. You MUST immediately respond with a valid minified JSON payload containing ONLY the FLIGHT_SELECTOR_CARD component type populated with 2 or 3 active flight choices."
+                        } else {
+                            compiledFormText
+                        }
+
+                        val response = orchestrator.processUserRequest(
+                            userInput = finalPrompt,
+                            session = sessionWithFormState,
+                            activeThreadId = activeThreadId
+                        )
+
+                        updateSessionWithNewStep(
+                            response = response,
+                            fallbackDestination = sessionWithFormState.destination
+                        )
+
+                        _uiState.value = UiState.Success(response)
+                    }
+                }
+
+                AgentActions.SHOW_RECOMMENDATIONS -> {
+                    val destinationCity = updatedSession.destination ?: "Mumbai"
+                    _uiState.value = UiState.Loading
+                    val response = orchestrator.processUserRequest(
+                        userInput = "Show recommendations, popular sightseeing spots, attractions, and local activities for $destinationCity.",
+                        session = updatedSession,
+                        activeThreadId = activeThreadId
+                    )
+                    updateSessionWithNewStep(response, updatedSession.destination)
+                    _uiState.value = UiState.Success(response)
+                }
             }
         }
     }

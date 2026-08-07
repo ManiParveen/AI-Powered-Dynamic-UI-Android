@@ -10,7 +10,6 @@ import retrofit2.http.POST
 
 interface GeminiApiService {
 
-    // SWAPPED: Changed 'gemini-flash-latest' to 'gemini-3.1-flash-lite' to unlock the free tier
     @POST("v1beta/models/gemini-3.1-flash-lite:generateContent")
     suspend fun generateContent(
         @Header("x-goog-api-key") apiKey: String,

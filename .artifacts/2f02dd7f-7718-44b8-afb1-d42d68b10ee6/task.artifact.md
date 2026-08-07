@@ -1,0 +1,3 @@
+- [x] Update `TravelAgentOrchestrator.kt` system prompt for auto-fill support
+- [x] Update `TravelViewModel.kt` to extract pre-filled values into `TravelSession`
+- [x] Verify the auto-fill behavior

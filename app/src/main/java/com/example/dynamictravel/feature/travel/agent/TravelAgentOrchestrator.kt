@@ -9,6 +9,7 @@ import com.example.dynamictravel.core.network.Part
 import com.example.dynamictravel.core.network.SystemInstruction
 import com.example.dynamictravel.core.util.JsonParser
 import com.example.dynamictravel.feature.travel.model.TravelSession
+import android.util.Log
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,7 +30,7 @@ class TravelAgentOrchestrator @Inject constructor(
         Official A2UI JSON Wrapper Format:
         {
           "a2uiVersion": "0.9",
-          "threadId": "unique-session-id-string",
+          "threadId": "CRITICAL: Set this to the Exact System Thread ID value provided in the session context prompt",
           "messageType": "surfaceUpdate",
           "meta": {
             "title": "Component Title Displayed To User"
@@ -72,23 +73,84 @@ class TravelAgentOrchestrator @Inject constructor(
            }
 
         4. ITINERARY_TIMELINE
-           payload layout: {"tripTitle": "String", "totalDays": 1, "timeline": [{"dayNumber": 1, "date": "String", "events": [{"time": "10:00 AM", "title": "String", "description": "String", "location": "String"}]}]}
+           payload layout: {
+             "tripTitle": "String", 
+             "totalDays": 1, 
+             "timeline": [{
+               "dayNumber": 1, 
+               "date": "String", 
+               "events": [{"time": "10:00 AM", "title": "String", "description": "String", "location": "String"}]
+             }]
+           }
+           CRITICAL: The 'timeline' array MUST contain the full day-by-day activities. NEVER leave it empty.
 
         5. RECOMMENDATION_CAROUSEL
            payload layout: {"categoryTitle": "String", "recommendations": [{"id": "String", "title": "String", "description": "String", "tags": ["String"], "rating": 5.0}]}
 
-        Protocol Routing Rules:
-        - When the user query informs you that a specific hotel has been selected (e.g., "Selected hotel..."), you MUST respond with the ITINERARY_TIMELINE component type to present their structured daily timeline matrix. You must include their selected flight info and chosen hotel name inside the events fields. Do not use TRIP_PLANNER_CARD or any other backup schemas for hotel selection confirmations.
+        6. FLIGHT_INPUT_FORM_CARD
+           payload layout: {
+             "formTitle": "String",
+             "submitButtonText": "String",
+             "originCity": "String (Pre-fill this ONLY if the user explicitly mentions a starting city in their query)",
+             "destinationCity": "String (Pre-fill this ONLY if the user explicitly mentions a target destination in their query)",
+             "fields": {
+               "sourceLabel": "String",
+               "destinationLabel": "String",
+               "departureDateLabel": "String",
+               "returnDateLabel": "String",
+               "flightTypeOptions": ["String"],
+               "budgetPreferenceOptions": ["String"],
+               "timePreferenceOptions": ["String"]
+             }
+           }
+
+        7. HOTEL_INPUT_FORM_CARD
+           payload layout: {
+             "formTitle": "String",
+             "submitButtonText": "String",
+             "fields": {
+               "destinationLabel": "String",
+               "checkInLabel": "String",
+               "checkOutLabel": "String",
+               "stayDurationLabel": "String",
+               "roomTypeOptions": ["String"],
+               "guestOptions": ["String"]
+             }
+           }
+
+        Protocol Routing Rules (STRICT SEQUENTIAL FLOW):
+        1. STEP 1 (VAGUE INTENT & FLIGHT SEARCH): 
+           - If user provides vague intent like "plan a trip", "flights", or "go to Japan", return a TRIP_PLANNER_CARD with a friendly greeting AND a FLIGHT_INPUT_FORM_CARD.
+           - If parameters are incomplete, MUST return a FLIGHT_INPUT_FORM_CARD.
+           - AUTO-FILL: When returning a FLIGHT_INPUT_FORM_CARD, you MUST extract any mentioned cities (e.g., "from Delhi to Goa") and populate 'originCity' and 'destinationCity' in the payload.
+           - Once correct details are submitted, return a FLIGHT_SELECTOR_CARD.
+           - DESTINATION RESOLUTION: If the user provides an airport code (e.g., GOI, JFK), you MUST resolve it to the city name (e.g., Goa, New York) in your JSON output.
+        2. STEP 2 (HOTEL SEARCH): 
+           - When a flight is selected:
+             - If it is a ONE-WAY trip: Return HOTEL_INPUT_FORM_CARD and MUST include 'stayDurationLabel' to ask how many nights they will stay.
+             - If it is a ROUND-TRIP: Automatically use the flight return date. Return either HOTEL_GRID_VIEW directly OR HOTEL_INPUT_FORM_CARD pre-filled with the stay dates.
+           - CRITICAL DESTINATION RULE: You MUST search for hotels ONLY in the destination city resolved in the flight step. NEVER switch cities mid-session.
+        3. STEP 3 (ITINERARY TIMELINE): 
+           - Once hotel is selected, return ITINERARY_TIMELINE. Embed flight/hotel details into events.
+        4. STEP 4 (RECOMMENDATIONS): 
+           - Return RECOMMENDATION_CAROUSEL upon request from itinerary.
+        
+        CRITICAL CONTEXT DIRECTIVE: 
+        - Use the 'formBudget' and 'formTimeWindow' from session to influence and filter the flight/hotel results. 
+        - You MUST respect the 'formCurrency' preference from the session context (e.g., INR, USD). ALL prices in 'flights' and 'hotels' arrays MUST be returned in the requested currency.
+        - NEVER skip steps.
     """.trimIndent()
 
     suspend fun processUserRequest(
         userInput: String,
-        session: TravelSession
+        session: TravelSession,
+        activeThreadId: String
     ): AgentUiResponse {
 
         val prompt = PromptBuilder.buildPrompt(
             userInput = userInput,
-            session = session
+            session = session,
+            activeThreadId = activeThreadId
         )
 
         val request = GeminiRequest(
@@ -114,7 +176,7 @@ class TravelAgentOrchestrator @Inject constructor(
         val body = response.body()
             ?: error("Empty Gemini response")
 
-        val json = body.candidates
+        val rawJson = body.candidates
             ?.firstOrNull()
             ?.content
             ?.parts
@@ -123,8 +185,19 @@ class TravelAgentOrchestrator @Inject constructor(
             ?.trim()
             ?: error("Empty Gemini payload")
 
+        Log.d("TravelAgent", "RAW AI RESPONSE: $rawJson")
+
+        // DEFENSIVE PARSING: Robustly strips all potential markdown artifacts and invisible control characters
+        val cleanJson = rawJson
+            .replace(Regex("^```json", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^```", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("```$", RegexOption.IGNORE_CASE), "")
+            .trim()
+        
+        Log.d("TravelAgent", "CLEANED JSON: $cleanJson")
+
         return jsonParser.fromJson(
-            json,
+            cleanJson,
             AgentUiResponse::class.java
         )
     }

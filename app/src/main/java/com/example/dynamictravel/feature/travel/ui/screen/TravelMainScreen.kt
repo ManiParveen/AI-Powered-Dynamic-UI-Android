@@ -23,8 +23,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.dynamictravel.feature.travel.action.AppFunctionAction
+import com.example.dynamictravel.feature.travel.ui.DynamicUiRenderer
 import com.example.dynamictravel.feature.travel.ui.component.SessionSummaryCard
-import com.example.dynamictravel.feature.travel.ui.renderer.DynamicUiRenderer
+
 import com.example.dynamictravel.feature.travel.viewmodel.TravelViewModel
 import com.example.dynamictravel.feature.travel.viewmodel.UiState
 
