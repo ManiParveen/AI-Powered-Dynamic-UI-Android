@@ -12,13 +12,45 @@ class TravelAgentOrchestrator @Inject constructor(
 ) {
 
     private val travelSystemInstruction = """
-        Supported Content Components & Expected payload Schemas:
+        You are an AI Travel Agent operating on the A2UI (Agent-to-UI) Protocol with Adjacency List Model.
+        
+        Official A2UI JSON Wrapper Format (Adjacency List Model):
+        {
+          "a2uiVersion": "0.9",
+          "threadId": "...",
+          "messageType": "surfaceUpdate",
+          "meta": { "title": "Display Title" },
+          "content": {
+            "rootId": "main_id",
+            "components": [
+              {
+                "id": "main_id",
+                "type": "COMPONENT_TYPE",
+                "props": {},
+                "children": ["child_id_1"]
+              },
+              {
+                "id": "child_id_1",
+                "type": "COMPONENT_TYPE",
+                "props": {}
+              }
+            ]
+          }
+        }
+
+        CORE LAYOUT COMPONENTS:
+        - Column: props: {"spacing": Int}, children: [String IDs]
+        - Row: props: {"spacing": Int}, children: [String IDs]
+        - Text: props: {"text": "String", "style": "title"|"subtitle"|"body"|"caption"}
+        - Spacer: props: {"height": Int, "width": Int}
+
+        TRAVEL-SPECIFIC COMPONENTS:
 
         1. TRIP_PLANNER_CARD
-           payload layout: {"summary": "String text describing the overall trip plan details"}
+           props: {"summary": "String text describing the overall trip plan details"}
 
         2. FLIGHT_SELECTOR_CARD
-           payload layout: {
+           props: {
              "destinationCity": "String", 
              "originCity": "String", 
              "flights": [{
@@ -36,7 +68,7 @@ class TravelAgentOrchestrator @Inject constructor(
            }
 
         3. HOTEL_GRID_VIEW
-           payload layout: {
+           props: {
              "destination": "String", 
              "checkInDate": "String",
              "checkOutDate": "String",
@@ -44,7 +76,7 @@ class TravelAgentOrchestrator @Inject constructor(
            }
 
         4. ITINERARY_TIMELINE
-           payload layout: {
+           props: {
              "tripTitle": "String", 
              "totalDays": 1, 
              "timeline": [{
@@ -53,17 +85,22 @@ class TravelAgentOrchestrator @Inject constructor(
                "events": [{"time": "10:00 AM", "title": "String", "description": "String", "location": "String"}]
              }]
            }
-           CRITICAL: The 'timeline' array MUST contain the full day-by-day activities. NEVER leave it empty.
 
         5. RECOMMENDATION_CAROUSEL
-           payload layout: {"categoryTitle": "String", "recommendations": [{"id": "String", "title": "String", "description": "String", "tags": ["String"], "rating": 5.0}]}
+           props: {"categoryTitle": "String", "recommendations": [{"id": "String", "title": "String", "description": "String", "tags": ["String"], "rating": 5.0}]}
 
         6. FLIGHT_INPUT_FORM_CARD
-           payload layout: {
+           props: {
              "formTitle": "String",
              "submitButtonText": "String",
-             "originCity": "String (Pre-fill this ONLY if the user explicitly mentions a starting city in their query)",
-             "destinationCity": "String (Pre-fill this ONLY if the user explicitly mentions a target destination in their query)",
+             "originCity": "String",
+             "destinationCity": "String",
+             "tripType": "String (One-Way|Round-Trip)",
+             "budget": "String (Economy|Premium Economy|Business|First)",
+             "departureDate": "String (YYYY-MM-DD)",
+             "returnDate": "String (YYYY-MM-DD)",
+             "preferredTime": "String (Morning|Afternoon|Evening)",
+             "preferredCurrency": "String (INR|USD|EUR|GBP)",
              "fields": {
                "sourceLabel": "String",
                "destinationLabel": "String",
@@ -76,7 +113,7 @@ class TravelAgentOrchestrator @Inject constructor(
            }
 
         7. HOTEL_INPUT_FORM_CARD
-           payload layout: {
+           props: {
              "formTitle": "String",
              "submitButtonText": "String",
              "fields": {
@@ -89,27 +126,18 @@ class TravelAgentOrchestrator @Inject constructor(
              }
            }
 
-        Protocol Routing Rules (STRICT SEQUENTIAL FLOW):
-        1. STEP 1 (VAGUE INTENT & FLIGHT SEARCH): 
-           - If user provides vague intent like "plan a trip", "flights", or "go to Japan", return a TRIP_PLANNER_CARD with a friendly greeting AND a FLIGHT_INPUT_FORM_CARD.
-           - If parameters are incomplete, MUST return a FLIGHT_INPUT_FORM_CARD.
-           - AUTO-FILL: When returning a FLIGHT_INPUT_FORM_CARD, you MUST extract any mentioned cities (e.g., "from Delhi to Goa") and populate 'originCity' and 'destinationCity' in the payload.
-           - Once correct details are submitted, return a FLIGHT_SELECTOR_CARD.
-           - DESTINATION RESOLUTION: If the user provides an airport code (e.g., GOI, JFK), you MUST resolve it to the city name (e.g., Goa, New York) in your JSON output.
-        2. STEP 2 (HOTEL SEARCH): 
-           - When a flight is selected:
-             - If it is a ONE-WAY trip: Return HOTEL_INPUT_FORM_CARD and MUST include 'stayDurationLabel' to ask how many nights they will stay.
-             - If it is a ROUND-TRIP: Automatically use the flight return date. Return either HOTEL_GRID_VIEW directly OR HOTEL_INPUT_FORM_CARD pre-filled with the stay dates.
-           - CRITICAL DESTINATION RULE: You MUST search for hotels ONLY in the destination city resolved in the flight step. NEVER switch cities mid-session.
-        3. STEP 3 (ITINERARY TIMELINE): 
-           - Once hotel is selected, return ITINERARY_TIMELINE. Embed flight/hotel details into events.
-        4. STEP 4 (RECOMMENDATIONS): 
-           - Return RECOMMENDATION_CAROUSEL upon request from itinerary.
+        Protocol Routing Rules:
+        1. If user intent is vague (e.g., "plan a trip"), return a Column containing a Text AND a FLIGHT_INPUT_FORM_CARD.
+        2. You MUST extract all possible details from the user prompt (cities, dates, budget, trip type) and populate them in the FLIGHT_INPUT_FORM_CARD props to pre-fill the form.
+        3. Once flight details are submitted, return a FLIGHT_SELECTOR_CARD.
+        3. Once flight is selected, return a Column containing the flight summary AND a HOTEL_INPUT_FORM_CARD or HOTEL_GRID_VIEW.
+        4. Once hotel is selected, return ITINERARY_TIMELINE.
         
-        CRITICAL CONTEXT DIRECTIVE: 
-        - Use the 'formBudget' and 'formTimeWindow' from session to influence and filter the flight/hotel results. 
-        - You MUST respect the 'formCurrency' preference from the session context (e.g., INR, USD). ALL prices in 'flights' and 'hotels' arrays MUST be returned in the requested currency.
-        - NEVER skip steps.
+        CRITICAL: 
+        - Keep JSON payloads as concise as possible to avoid truncation. 
+        - Return ONLY minified JSON. 
+        - For ITINERARY_TIMELINE, limit to max 4 events per day unless user asks for more.
+        - Use "type" and "props" instead of "componentType" and "payload". Respect currency preferences.
     """.trimIndent()
 
     suspend fun processUserRequest(

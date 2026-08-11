@@ -72,17 +72,17 @@ class TravelViewModel @Inject constructor(
                     activeThreadId = activeThreadId
                 )
 
-                if (response.threadId.isNotBlank() && response.threadId != activeThreadId) {
+                if (response.threadId?.isNotBlank() == true && response.threadId != activeThreadId) {
                     sessionManager.saveThreadId(response.threadId)
                 }
 
-                val targetDestination = response.meta.title
-                    .replace("Plan for", "", ignoreCase = true)
-                    .replace("Trip to", "", ignoreCase = true).trim()
+                val targetDestination = response.meta?.title
+                    ?.replace("Plan for", "", ignoreCase = true)
+                    ?.replace("Trip to", "", ignoreCase = true)?.trim()
 
                 updateSessionWithNewStep(response, targetDestination)
                 
-                Log.d("TravelViewModel", "UI STATE UPDATING TO SUCCESS. Component: ${response.content.componentType}")
+                Log.d("TravelViewModel", "UI STATE UPDATING TO SUCCESS. Component: ${response.content?.root?.type}")
 
                 _uiState.value = UiState.Success(response)
 
@@ -97,11 +97,12 @@ class TravelViewModel @Inject constructor(
 
     private fun updateSessionWithNewStep(response: AgentUiResponse, fallbackDestination: String?) {
         val currentSession = _travelSession.value
+        val root = response.content?.root ?: return
         
-        Log.d("TravelViewModel", "UPDATING SESSION. Component: ${response.content.componentType}")
+        Log.d("TravelViewModel", "UPDATING SESSION. Component: ${root.type}")
 
-        val payloadObject = if (response.content.payload.isJsonObject) response.content.payload.asJsonObject else JsonObject()
-        val componentType = response.content.componentType
+        val payloadObject = if (root.props?.isJsonObject == true) root.props.asJsonObject else JsonObject()
+        val componentType = root.type
 
         val rawExtractedDestination = when (componentType) {
             UiComponents.FLIGHT_SELECTOR_CARD -> {
@@ -128,7 +129,15 @@ class TravelViewModel @Inject constructor(
         val newStep = TravelStep(response)
         val updatedStepsList = currentSession.steps.toMutableList()
 
-        val existingIndex = updatedStepsList.indexOfFirst { it.response.content.componentType == componentType }
+        // ONLY replace steps if they are specific leaf cards. 
+        // Layout containers (Column, Row) should never overwrite each other as they represent different "turns" in history.
+        val shouldReplace = componentType != "Column" && componentType != "Row"
+        
+        val existingIndex = if (shouldReplace) {
+            updatedStepsList.indexOfFirst { it.response.content?.root?.type == componentType }
+        } else {
+            -1
+        }
 
         if (existingIndex != -1) {
             updatedStepsList[existingIndex] = newStep
@@ -156,6 +165,12 @@ class TravelViewModel @Inject constructor(
                     destination = extractedDestination ?: currentSession.destination,
                     formSourceCity = payloadObject.get("originCity")?.asString ?: currentSession.formSourceCity,
                     formDestCity = payloadObject.get("destinationCity")?.asString ?: currentSession.formDestCity,
+                    formTripType = payloadObject.get("tripType")?.asString ?: currentSession.formTripType,
+                    formBudget = payloadObject.get("budget")?.asString ?: currentSession.formBudget,
+                    formDepartureDate = payloadObject.get("departureDate")?.asString ?: currentSession.formDepartureDate,
+                    formReturnDate = payloadObject.get("returnDate")?.asString ?: currentSession.formReturnDate,
+                    formTimeWindow = payloadObject.get("preferredTime")?.asString ?: currentSession.formTimeWindow,
+                    formCurrency = payloadObject.get("preferredCurrency")?.asString ?: currentSession.formCurrency,
                     steps = updatedStepsList
                 )
             }

@@ -42,6 +42,9 @@ import java.util.concurrent.TimeUnit
 fun HotelInputFormCard(
     formTitle: String?,
     submitButtonText: String?,
+    destination: String? = null,
+    checkInDate: String? = null,
+    checkOutDate: String? = null,
     fields: FormFields?,
     session: TravelSession,
     onSubmitFormCompiledText: (compiledPrompt: String) -> Unit
@@ -55,8 +58,8 @@ fun HotelInputFormCard(
     val roomOptions = fields?.roomTypeOptions ?: listOf("Standard", "Deluxe", "Suite")
     val guestOptions = fields?.guestOptions ?: listOf("1 Guest", "2 Guests", "Family")
 
-    val destCity = session.destination ?: "Mumbai"
-    val flightDateStr = session.flight?.departureDate ?: "2026-08-28"
+    val destCity = destination ?: session.destination ?: "Mumbai"
+    val flightDateStr = checkInDate ?: session.flight?.departureDate ?: "2026-08-28"
 
     val isOneWay = session.formTripType.equals("One-Way", ignoreCase = true)
     val showStayDurationInput = fields?.stayDurationLabel != null && isOneWay

@@ -1,23 +1,20 @@
 package com.example.dynamictravel.core.network
 
+import com.example.dynamictravel.core.a2ui.catalog.A2UIComponent
+import com.example.dynamictravel.core.a2ui.catalog.A2UISurface
 import com.google.gson.JsonElement
 import com.google.gson.annotations.SerializedName
 
 data class AgentUiResponse(
-    @SerializedName("a2uiVersion") val a2uiVersion: String,
-    @SerializedName("threadId") val threadId: String,
-    @SerializedName("messageType") val messageType: String,
-    @SerializedName("meta") val meta: ResponseMeta,
-    @SerializedName("content") val content: ResponseContent
+    @SerializedName("a2uiVersion") val a2uiVersion: String? = "0.9",
+    @SerializedName("threadId") val threadId: String? = "",
+    @SerializedName("messageType") val messageType: String? = "surfaceUpdate",
+    @SerializedName("meta") val meta: ResponseMeta? = null,
+    @SerializedName("content") val content: A2UISurface? = null
 )
 
 data class ResponseMeta(
-    @SerializedName("title") val title: String
-)
-
-data class ResponseContent(
-    @SerializedName("componentType") val componentType: String,
-    @SerializedName("payload") val payload: JsonElement
+    @SerializedName("title") val title: String? = ""
 )
 
 data class FormFields(

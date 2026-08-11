@@ -46,6 +46,14 @@ import java.util.Calendar
 fun FlightInputFormCard(
     formTitle: String?,
     submitButtonText: String?,
+    originCity: String? = null,
+    destinationCity: String? = null,
+    tripType: String? = null,
+    budget: String? = null,
+    departureDate: String? = null,
+    returnDate: String? = null,
+    preferredTime: String? = null,
+    preferredCurrency: String? = null,
     fields: FormFields?,
     session: TravelSession,
     onSubmitFormCompiledText: (compiledPrompt: String) -> Unit
@@ -71,15 +79,31 @@ fun FlightInputFormCard(
     val currencyOptions = listOf("INR", "USD", "EUR", "GBP")
 
     // State Persistence Synchronization: Directly bound to session memory keys to prevent state loss
-    var sourceText by remember(session.formSourceCity) { mutableStateOf(session.formSourceCity.ifBlank { "" }) }
-    var destText by remember(session.formDestCity) { mutableStateOf(session.formDestCity.ifBlank { "" }) }
-    var departureDateText by remember(session.formDepartureDate) { mutableStateOf(session.formDepartureDate.ifBlank { "" }) }
-    var returnDateText by remember(session.formReturnDate) { mutableStateOf(session.formReturnDate.ifBlank { "" }) }
+    var sourceText by remember(session.formSourceCity, originCity) { 
+        mutableStateOf(originCity ?: session.formSourceCity.ifBlank { "" }) 
+    }
+    var destText by remember(session.formDestCity, destinationCity) { 
+        mutableStateOf(destinationCity ?: session.formDestCity.ifBlank { "" }) 
+    }
+    var departureDateText by remember(session.formDepartureDate, departureDate) { 
+        mutableStateOf(departureDate ?: session.formDepartureDate.ifBlank { "" }) 
+    }
+    var returnDateText by remember(session.formReturnDate, returnDate) { 
+        mutableStateOf(returnDate ?: session.formReturnDate.ifBlank { "" }) 
+    }
 
-    var selectedTripType by remember(session.formTripType) { mutableStateOf(session.formTripType.ifBlank { "One-Way" }) }
-    var selectedBudget by remember(session.formBudget) { mutableStateOf(session.formBudget.ifBlank { "Economy" }) }
-    var selectedTime by remember(session.formTimeWindow) { mutableStateOf(session.formTimeWindow.ifBlank { "Morning" }) }
-    var selectedCurrency by remember(session.formCurrency) { mutableStateOf(session.formCurrency.ifBlank { "INR" }) }
+    var selectedTripType by remember(session.formTripType, tripType) { 
+        mutableStateOf(tripType ?: session.formTripType.ifBlank { "One-Way" }) 
+    }
+    var selectedBudget by remember(session.formBudget, budget) { 
+        mutableStateOf(budget ?: if (session.formBudget.isNotBlank()) session.formBudget else null) 
+    }
+    var selectedTime by remember(session.formTimeWindow, preferredTime) { 
+        mutableStateOf(preferredTime ?: if (session.formTimeWindow.isNotBlank()) session.formTimeWindow else null) 
+    }
+    var selectedCurrency by remember(session.formCurrency, preferredCurrency) { 
+        mutableStateOf(preferredCurrency ?: if (session.formCurrency.isNotBlank()) session.formCurrency else null) 
+    }
 
     val isReturnRequired = selectedTripType.equals("Round-Trip", ignoreCase = true)
     val isSubmitEnabled = sourceText.isNotBlank() &&
@@ -261,7 +285,7 @@ fun FlightInputFormCard(
             }
 
             Text(
-                text = "Budget Preference",
+                text = "Budget Preference (Optional)",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -273,7 +297,7 @@ fun FlightInputFormCard(
                     FilterChip(
                         selected = selectedBudget == budget,
                         onClick = { 
-                            selectedBudget = budget 
+                            selectedBudget = if (selectedBudget == budget) null else budget 
                             focusManager.clearFocus()
                             keyboardController?.hide()
                         },
@@ -284,7 +308,7 @@ fun FlightInputFormCard(
             }
 
             Text(
-                text = "Preferred Schedule Window",
+                text = "Preferred Schedule Window (Optional)",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -296,7 +320,7 @@ fun FlightInputFormCard(
                     FilterChip(
                         selected = selectedTime == timeWindow,
                         onClick = { 
-                            selectedTime = timeWindow 
+                            selectedTime = if (selectedTime == timeWindow) null else timeWindow 
                             focusManager.clearFocus()
                             keyboardController?.hide()
                         },
@@ -307,7 +331,7 @@ fun FlightInputFormCard(
             }
 
             Text(
-                text = "Preferred Currency",
+                text = "Preferred Currency (Optional)",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -319,7 +343,7 @@ fun FlightInputFormCard(
                     FilterChip(
                         selected = selectedCurrency == currency,
                         onClick = { 
-                            selectedCurrency = currency 
+                            selectedCurrency = if (selectedCurrency == currency) null else currency 
                             focusManager.clearFocus()
                             keyboardController?.hide()
                         },
@@ -337,8 +361,13 @@ fun FlightInputFormCard(
                         focusManager.clearFocus()
                         keyboardController?.hide()
                         val returnContext = if (isReturnRequired) " returning back on $returnDateText" else ""
-                        val structuredRequest = "Search $selectedBudget flights in $selectedCurrency for a $selectedTripType journey departing from $sourceText travelling to $destText on date $departureDateText$returnContext with departure schedule preference set to $selectedTime. ALL PRICES MUST BE IN $selectedCurrency."
-                        onSubmitFormCompiledText(structuredRequest)
+                        val budgetContext = if (selectedBudget != null) "$selectedBudget " else ""
+                        val currencyContext = if (selectedCurrency != null) "in $selectedCurrency " else ""
+                        val timeContext = if (selectedTime != null) "with departure schedule preference set to $selectedTime " else ""
+                        val currencyFinal = selectedCurrency ?: "USD"
+                        
+                        val structuredRequest = "Search ${budgetContext}flights ${currencyContext}for a $selectedTripType journey departing from $sourceText travelling to $destText on date $departureDateText$returnContext ${timeContext}. ALL PRICES MUST BE IN $currencyFinal."
+                        onSubmitFormCompiledText(structuredRequest.trim())
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),

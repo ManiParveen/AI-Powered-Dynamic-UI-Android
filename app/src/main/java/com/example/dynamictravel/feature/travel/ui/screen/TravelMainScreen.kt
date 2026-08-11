@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +31,7 @@ import com.example.dynamictravel.feature.travel.ui.component.SessionSummaryCard
 
 import com.example.dynamictravel.feature.travel.viewmodel.TravelViewModel
 import com.example.dynamictravel.feature.travel.viewmodel.UiState
+import com.example.dynamictravel.core.a2ui.catalog.A2UIComponentRegistry
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -37,12 +39,21 @@ import androidx.compose.ui.text.input.ImeAction
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TravelMainScreen(
-    viewModel: TravelViewModel
+    viewModel: TravelViewModel,
+    registry: A2UIComponentRegistry
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val session by viewModel.travelSession.collectAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
+
+    // Auto-scroll to latest card when history grows
+    LaunchedEffect(session.steps.size) {
+        if (session.steps.isNotEmpty()) {
+            listState.animateScrollToItem(session.steps.size - 1)
+        }
+    }
 
     var query by remember {
         mutableStateOf("")
@@ -89,6 +100,7 @@ fun TravelMainScreen(
         ) {
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -97,6 +109,7 @@ fun TravelMainScreen(
                     DynamicUiRenderer(
                         response = step.response,
                         session = session,
+                        registry = registry,
                         onActionTriggered = { action ->
                             handleAction(
                                 action = action,
@@ -157,7 +170,7 @@ fun TravelMainScreen(
                             keyboardController?.hide()
                             viewModel.processUserInput(
                                 query = query,
-                                isInitialSearch = true
+                                isInitialSearch = session.steps.isEmpty()
                             )
                             query = ""
                         }
@@ -172,10 +185,9 @@ fun TravelMainScreen(
                         if (query.isNotBlank()) {
                             focusManager.clearFocus()
                             keyboardController?.hide()
-                            // Tells the view model that a clean top-level user destination query is starting
                             viewModel.processUserInput(
                                 query = query,
-                                isInitialSearch = true
+                                isInitialSearch = session.steps.isEmpty()
                             )
                             query = ""
                         }
